@@ -1118,6 +1118,7 @@
         <input type="password" id="login-pass" placeholder="******">
         <button class="btn" id="ui-btn-login" onclick="loginPlayer()">Masuk Gelanggang</button>
         <button class="btn btn-green btn-sm" id="ui-btn-showreg" style="margin-left:5px;" onclick="toggleAuthBox(true)">Daftar Pendekar Baru</button>
+        <button class="btn btn-outline btn-sm" id="ui-btn-forgot" style="margin-left:5px; margin-top:4px;" onclick="showResetBox(true, false)">🔑 Lupa Kata Laluan?</button>
       </div>
     </div>
 
@@ -1139,6 +1140,26 @@
         <input type="password" id="reg-pass" placeholder="******">
         <button class="btn btn-green" id="ui-btn-reg" onclick="registerPlayer()">Cipta Pendekar</button>
         <button class="btn btn-sm" id="ui-btn-back" style="margin-left:5px;" onclick="toggleAuthBox(false)">Kembali</button>
+      </div>
+    </div>
+
+    <div class="card" id="box-reset-password" style="display:none;">
+      <div class="card-hd"><span id="ui-reset-hd">🔑 Pulihkan Kata Laluan Pendekar</span></div>
+      <div class="card-bd">
+        <div id="reset-step-request">
+          <label id="ui-lbl-reset-email">Emel Berdaftar</label>
+          <input type="email" id="reset-email" placeholder="pendekar@emel.com">
+          <button class="btn btn-green" id="ui-btn-send-reset" onclick="sendPasswordResetEmail()">Hantar Pautan Reset</button>
+          <button class="btn btn-sm" id="ui-btn-reset-back" style="margin-left:5px;" onclick="showResetBox(false, false)">Kembali</button>
+        </div>
+
+        <div id="reset-step-update" style="display:none;">
+          <label id="ui-lbl-new-pass">Kata Laluan Baharu (Min 6 aksara)</label>
+          <input type="password" id="new-password-input" placeholder="******">
+          <label id="ui-lbl-confirm-pass">Sahkan Kata Laluan Baharu</label>
+          <input type="password" id="confirm-password-input" placeholder="******">
+          <button class="btn btn-green" id="ui-btn-save-newpass" onclick="submitNewPassword()">Simpan Kata Laluan Baharu</button>
+        </div>
       </div>
     </div>
   </div>
@@ -3571,8 +3592,72 @@ Kesan stat unsur akan diaktifkan serta-merta. Selepas dikunci, sebarang proses R
   function toggleAuthBox(showReg) {
     document.getElementById('box-login').style.display = showReg ? 'none' : 'block';
     document.getElementById('box-register').style.display = showReg ? 'block' : 'none';
+    const resetBox = document.getElementById('box-reset-password');
+    if (resetBox) resetBox.style.display = 'none';
     document.getElementById('auth-alert').style.display = 'none';
   }
+
+  function showResetBox(openBox, isRecoveryMode = false) {
+    document.getElementById('box-login').style.display = openBox ? 'none' : 'block';
+    document.getElementById('box-register').style.display = 'none';
+    const resetBox = document.getElementById('box-reset-password');
+    if (resetBox) resetBox.style.display = openBox ? 'block' : 'none';
+    const reqStep = document.getElementById('reset-step-request');
+    const updStep = document.getElementById('reset-step-update');
+    if (reqStep) reqStep.style.display = isRecoveryMode ? 'none' : 'block';
+    if (updStep) updStep.style.display = isRecoveryMode ? 'block' : 'none';
+    document.getElementById('auth-alert').style.display = 'none';
+
+    if (openBox && !isRecoveryMode) {
+      const loginEmailVal = document.getElementById('login-email')?.value?.trim() || '';
+      const resetEmailEl = document.getElementById('reset-email');
+      if (resetEmailEl && !resetEmailEl.value && loginEmailVal) {
+        resetEmailEl.value = loginEmailVal;
+      }
+    }
+  }
+
+  async function sendPasswordResetEmail() {
+    const emailEl = document.getElementById('reset-email');
+    const loginEmailVal = document.getElementById('login-email')?.value?.trim() || '';
+    const email = (emailEl?.value?.trim() || loginEmailVal);
+    if (!email) return showAuthMsg('Sila masukkan alamat emel berdaftar anda terlebih dahulu.');
+
+    const redirectTo = window.location.origin + window.location.pathname;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) return showAuthMsg(error.message);
+    showAuthMsg('Pautan reset kata laluan telah dihantar ke emel anda. Sila semak peti masuk atau folder Spam.');
+  }
+
+  async function submitNewPassword() {
+    const p1 = document.getElementById('new-password-input').value;
+    const p2 = document.getElementById('confirm-password-input').value;
+    if (!p1 || p1.length < 6) return showAuthMsg('Kata laluan baharu mesti sekurang-kurangnya 6 aksara.');
+    if (p1 !== p2) return showAuthMsg('Pengesahan kata laluan tidak sepadan.');
+
+    const { data, error } = await sb.auth.updateUser({ password: p1 });
+    if (error) return showAuthMsg(error.message);
+
+    document.getElementById('new-password-input').value = '';
+    document.getElementById('confirm-password-input').value = '';
+    showResetBox(false, false);
+    showAuthMsg('Kata laluan berjaya dikemas kini!');
+    if (data?.user) {
+      user = data.user;
+      await startGame();
+    }
+  }
+
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-auth').classList.add('active');
+      document.getElementById('nav-menu').style.display = 'none';
+      document.getElementById('sticky-hud-bar').style.display = 'none';
+      showResetBox(true, true);
+      showAuthMsg('Sila masukkan kata laluan baharu anda untuk meneruskan permainan.');
+    }
+  });
 
   function showAuthMsg(text) {
     const el = document.getElementById('auth-alert');
@@ -3591,8 +3676,13 @@ Kesan stat unsur akan diaktifkan serta-merta. Selepas dikunci, sebarang proses R
     applyTheme(localStorage.getItem('pendekar_tema') || 'malam');
     applyLanguageToUI();
 
+    const hashStr = window.location.hash || '';
+    const isRecoveryLink = hashStr.includes('type=recovery');
     const { data: { session } } = await sb.auth.getSession();
-    if (session) {
+    if (isRecoveryLink) {
+      showResetBox(true, true);
+      showAuthMsg('Sila tetapkan kata laluan baharu anda untuk meneruskan permainan.');
+    } else if (session) {
       user = session.user;
       await startGame();
     }
